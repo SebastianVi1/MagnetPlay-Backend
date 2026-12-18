@@ -6,8 +6,6 @@ import org.sebas.magnetplay.dto.tmdb.TmdbSearchResponse;
 import org.sebas.magnetplay.model.Movie;
 import org.sebas.magnetplay.repo.MovieRepo;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -55,21 +53,19 @@ public class TmdbService {
 
         try {
             RestTemplate rt = new RestTemplate();
-            HttpHeaders headers = new HttpHeaders();
-            headers.setBearerAuth(tmdbApiKey);
-            HttpEntity<Void> entity = new HttpEntity<>(headers);
 
             String query = name.replaceAll("\\s+", " ").trim();
             String url = tmdbUrl + "/search/movie?query="
                     + java.net.URLEncoder.encode(query, "UTF-8")
-                    + "&language=en-US";
+                    + "&language=en-US"
+                    + "&api_key=" + tmdbApiKey;
 
             if (year != null && !year.isEmpty()) {
                 url += "&year=" + year;
             }
 
             ResponseEntity<TmdbSearchResponse> response =
-                    rt.exchange(url, HttpMethod.GET, entity, TmdbSearchResponse.class);
+                    rt.exchange(url, HttpMethod.GET, null, TmdbSearchResponse.class);
 
             TmdbSearchResponse body = response.getBody();
             if (body == null || body.getResults() == null || body.getResults().isEmpty()) {
@@ -106,13 +102,10 @@ public class TmdbService {
 
         try {
             RestTemplate rt = new RestTemplate();
-            HttpHeaders headers = new HttpHeaders();
-            headers.setBearerAuth(tmdbApiKey);
-            HttpEntity<Void> entity = new HttpEntity<>(headers);
 
-            String url = tmdbUrl + "/movie/" + tmdbId + "?language=en-US";
+            String url = tmdbUrl + "/movie/" + tmdbId + "?language=en-US&api_key=" + tmdbApiKey;
             ResponseEntity<TmdbMovieDetails> response =
-                    rt.exchange(url, HttpMethod.GET, entity, TmdbMovieDetails.class);
+                    rt.exchange(url, HttpMethod.GET, null, TmdbMovieDetails.class);
 
             return Optional.ofNullable(response.getBody());
         } catch (Exception e) {
