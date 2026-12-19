@@ -19,6 +19,16 @@ public class GlobalExceptionsHandler {
         return new ResponseEntity<>(movieNotFound, HttpStatus.NOT_FOUND);
     }
 
+    @ExceptionHandler(TvShowNotFoundException.class)
+    public ResponseEntity<?> handleTvShowNotFoundException(TvShowNotFoundException exception) {
+        ErrorResponseDto tvShowNotFound = new ErrorResponseDto(
+                exception.getMessage(),
+                "Resource Not Found Exception",
+                HttpStatus.NOT_FOUND.value()
+        );
+        return new ResponseEntity<>(tvShowNotFound, HttpStatus.NOT_FOUND);
+    }
+
     @ExceptionHandler(InvalidDataException.class)
     public ResponseEntity<?> handleInvalidDataException(InvalidDataException exception){
         ErrorResponseDto invalidData = new ErrorResponseDto(
