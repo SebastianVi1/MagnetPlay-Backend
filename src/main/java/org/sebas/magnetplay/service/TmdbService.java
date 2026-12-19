@@ -3,6 +3,11 @@ package org.sebas.magnetplay.service;
 import org.sebas.magnetplay.dto.tmdb.TmdbMovieDetails;
 import org.sebas.magnetplay.dto.tmdb.TmdbMovieResult;
 import org.sebas.magnetplay.dto.tmdb.TmdbSearchResponse;
+import org.sebas.magnetplay.dto.tmdb.TmdbSeason;
+import org.sebas.magnetplay.dto.tmdb.TmdbTvDetails;
+import org.sebas.magnetplay.dto.tmdb.TmdbTvResult;
+import org.sebas.magnetplay.dto.tmdb.TmdbTvSearchResponse;
+import org.sebas.magnetplay.model.EpisodeTitle;
 import org.sebas.magnetplay.model.Movie;
 import org.sebas.magnetplay.repo.MovieRepo;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +15,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +52,12 @@ public class TmdbService {
     public String buildBackdropUrl(String backdropPath) {
         if (backdropPath == null || backdropPath.isBlank()) return null;
         return imageBaseUrl + "/original" + backdropPath;
+    }
+
+    /** The picture of a TV episode. */
+    public String buildStillUrl(String stillPath) {
+        if (stillPath == null || stillPath.isBlank()) return null;
+        return imageBaseUrl + "/w300" + stillPath;
     }
 
     public Optional<TmdbMovieResult> searchMovie(String name, String year) {
@@ -143,6 +155,69 @@ public class TmdbService {
         } catch (Exception e) {
             System.err.println("TMDB save error for movie " + movie.getId() + ": " + e.getMessage());
         }
+    }
+
+    /** @param year helps to choose between shows with the same name; can be null */
+    public Optional<TmdbTvDetails> findTvShow(String name, String year) {
+        if (!isConfigured()) return Optional.empty();
+
+        try {
+            RestTemplate rt = new RestTemplate();
+
+            TmdbTvSearchResponse found = rt.getForObject(UriComponentsBuilder.fromUriString(tmdbUrl)
+                    .path("/search/tv")
+                    .queryParam("query", "{query}")
+                    .queryParam("language", "en-US")
+                    .queryParam("api_key", tmdbApiKey)
+                    .encode().buildAndExpand(name).toUri(), TmdbTvSearchResponse.class);
+            if (found == null || found.getResults() == null) return Optional.empty();
+
+            Optional<TmdbTvResult> match = pickTvShow(found.getResults(), name, year);
+            if (match.isEmpty()) return Optional.empty();
+
+            return Optional.ofNullable(rt.getForObject(UriComponentsBuilder.fromUriString(tmdbUrl)
+                    .path("/tv/" + match.get().getId())
+                    .queryParam("language", "en-US")
+                    .queryParam("api_key", tmdbApiKey)
+                    .encode().build().toUri(), TmdbTvDetails.class));
+        } catch (Exception e) {
+            System.err.println("TMDB search error for TV show '" + name + "': " + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** The episodes TMDB knows of a season. Empty when it can't be reached. */
+    public List<TmdbSeason.Episode> findEpisodes(int tmdbId, int season) {
+        if (!isConfigured()) return List.of();
+
+        try {
+            TmdbSeason found = new RestTemplate().getForObject(UriComponentsBuilder.fromUriString(tmdbUrl)
+                    .path("/tv/" + tmdbId + "/season/" + season)
+                    .queryParam("language", "en-US")
+                    .queryParam("api_key", tmdbApiKey)
+                    .encode().build().toUri(), TmdbSeason.class);
+            return found == null || found.getEpisodes() == null ? List.of() : found.getEpisodes();
+        } catch (Exception e) {
+            System.err.println("TMDB error for season " + season + " of TV show " + tmdbId + ": " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Shows are joined by their TMDB id, so a wrong match would mix the episodes of two shows:
+     * the name has to be the same, unless TMDB found nothing else.
+     */
+    static Optional<TmdbTvResult> pickTvShow(List<TmdbTvResult> results, String name, String year) {
+        if (results.size() == 1) return Optional.of(results.get(0));
+
+        String key = EpisodeTitle.key(name);
+        List<TmdbTvResult> sameName = results.stream()
+                .filter(r -> key.equals(EpisodeTitle.key(r.getName())) || key.equals(EpisodeTitle.key(r.getOriginalName())))
+                .toList();
+        return sameName.stream()
+                .filter(r -> year != null && r.getFirstAirDate() != null && r.getFirstAirDate().startsWith(year))
+                .findFirst()
+                .or(() -> sameName.stream().findFirst());
     }
 
     private void applySearchResult(Movie movie, TmdbMovieResult result) {
