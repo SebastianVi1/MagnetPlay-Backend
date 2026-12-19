@@ -76,6 +76,21 @@ Below are the most important endpoints, grouped by category for clarity:
 | PUT    | /api/movies/{id}        | Update an existing movie          | Yes (Admin)  |
 | DELETE | /api/movies/{id}        | Delete a movie by ID              | Yes (Admin)  |
 
+### TV Show Endpoints
+| Method | Endpoint                              | Description                                                    | Auth Required |
+|--------|---------------------------------------|----------------------------------------------------------------|--------------|
+| GET    | /api/tvshows                          | List all TV shows                                              | No           |
+| GET    | /api/tvshows/recent                   | Shows with new episodes                                        | No           |
+| GET    | /api/tvshows/trending                 | Shows with the most shared episodes                            | No           |
+| GET    | /api/tvshows/search?name=             | Search shows by name                                           | Yes          |
+| GET    | /api/tvshows/{id}                     | Get a show with the episodes found so far                      | Yes          |
+| GET    | /api/tvshows/{id}/seasons/{season}    | Look for the episodes of a season and return them              | Yes          |
+
+Lists leave out `episodes`. Each episode has the `magnetUri` of its best torrent.
+The season endpoint adds the episodes' names and images from TMDB (`name` and `tmdbStillUrl`, null when unknown). Season packs are ignored,
+because the streaming API plays only the largest file of a torrent. The sites to ask are set with
+`TORRENT_API_TV_SITES` (default `therarbg,knaben,piratebay`).
+
 ### User Endpoints
 | Method | Endpoint                | Description                       | Auth Required |
 |--------|-------------------------|-----------------------------------|--------------|
