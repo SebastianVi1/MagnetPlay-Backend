@@ -8,12 +8,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.sebas.magnetplay.dto.MovieDto;
+import org.sebas.magnetplay.dto.TorrentMovieDto;
 import org.sebas.magnetplay.exceptions.InvalidDataException;
 import org.sebas.magnetplay.exceptions.MovieNotFoundException;
 import org.sebas.magnetplay.mapper.MovieMapper;
 import org.sebas.magnetplay.model.Movie;
 import org.sebas.magnetplay.repo.MovieRepo;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.client.RestClientException;
 
 import java.util.List;
 import java.util.Objects;
@@ -37,6 +39,12 @@ public class MovieServiceTest {
     @Mock
     MovieMapper mapper;
 
+    @Mock
+    TmdbService tmdbService;
+
+    @Mock
+    TorrentApiClient torrentApi;
+
     private Movie testMovie;
     private MovieDto testMovieDto;
 
@@ -47,6 +55,7 @@ public class MovieServiceTest {
         testMovie.setName("Avengers");
         testMovie.setDescription("Test description...");
         testMovie.setCategory("Movie");
+        testMovie.setTmdbId(1); // already enriched
 
         this.testMovieDto = new MovieDto();
         testMovieDto.setName("Avengers Dto");
@@ -61,7 +70,7 @@ public class MovieServiceTest {
         ));
 
         //When
-        when(mapper.toDto(new Movie())).thenReturn(new MovieDto());
+        when(mapper.toDtoList(List.of(new Movie()))).thenReturn(List.of(new MovieDto()));
         var result = service.getMovies();
         assertThat(result.getStatusCode())
                 .isEqualTo(HttpStatus.OK);
@@ -196,4 +205,34 @@ public class MovieServiceTest {
 //
 //    }
 
+
+    private TorrentMovieDto torrent(String name) {
+        TorrentMovieDto torrent = new TorrentMovieDto();
+        torrent.setName(name);
+        torrent.setMagnet("magnet:?xt=urn:btih:abc");
+        return torrent;
+    }
+
+    @Test
+    void shouldUseTheNextSiteWhenOneFails(){
+        when(torrentApi.getSites()).thenReturn(List.of("blocked", "working"));
+        when(torrentApi.search("blocked", "inception")).thenThrow(new RestClientException("403"));
+        when(torrentApi.search("working", "inception")).thenReturn(List.of(torrent("Inception.2010.1080p.BluRay")));
+        when(repo.findFirstByNameIgnoreCase("Inception 2010")).thenReturn(Optional.of(testMovie));
+        when(mapper.toDtoList(List.of(testMovie))).thenReturn(List.of(testMovieDto));
+
+        assertThat(service.searchMovie("inception").getBody()).isEqualTo(List.of(testMovieDto));
+    }
+
+    @Test
+    void shouldFailOnlyWhenEverySiteFails(){
+        when(torrentApi.getSites()).thenReturn(List.of("a", "b"));
+        when(torrentApi.list("recent", "a")).thenThrow(new RestClientException("403"));
+        when(torrentApi.list("recent", "b")).thenThrow(new RestClientException("403"));
+        assertThatThrownBy(() -> service.getRecentMovies()).isInstanceOf(RestClientException.class);
+
+        when(torrentApi.list("trending", "a")).thenThrow(new RestClientException("403"));
+        when(torrentApi.list("trending", "b")).thenReturn(List.of());
+        assertThat(service.getTrendingMovies().getBody()).isEmpty();
+    }
 }

@@ -1,8 +1,5 @@
 package org.sebas.magnetplay.service;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.sebas.magnetplay.dto.MovieDto;
-import org.sebas.magnetplay.dto.TorrentDataDto;
 import org.sebas.magnetplay.dto.TorrentMovieDto;
 import org.sebas.magnetplay.exceptions.InvalidDataException;
 import org.sebas.magnetplay.exceptions.MovieNotFoundException;
@@ -14,9 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,26 +21,22 @@ import java.util.regex.Pattern;
 @Service
 public class MovieService {
 
-    private final ObjectMapper objectMapper;
+    private static final int ENOUGH_MOVIES = 10;
+
     private final MovieMapper movieMapper;
     private final MovieRepo repo;
     private final TmdbService tmdbService;
 
 
-    private final String url = "http://torrent-api:8009";
-    private final String category = "movies";
-    private final String site = "glodls";
-    private final RestTemplate restTemplate;
+    private final TorrentApiClient torrentApi;
 
 
     @Autowired
-    public MovieService(MovieRepo repo, MovieMapper movieMapper, ObjectMapper objectMapper, TmdbService tmdbService){
+    public MovieService(MovieRepo repo, MovieMapper movieMapper, TmdbService tmdbService, TorrentApiClient torrentApi){
         this.repo = repo;
         this.movieMapper = movieMapper;
-        this.objectMapper = objectMapper;
         this.tmdbService = tmdbService;
-
-        restTemplate = new RestTemplate();
+        this.torrentApi = torrentApi;
     }
 
     public ResponseEntity<List<MovieDto>> getMovies(){
@@ -100,40 +93,41 @@ public class MovieService {
     }
 
 
-    public ResponseEntity<List<MovieDto>> getRecentMovies() throws JsonProcessingException {
-        try {
-            String url = "%s/api/v1/recent?site=%s&limit=100".formatted(this.url, site);
-            if (!site.equals("glodls") && !site.equals("piratebay")) {
-                url += "&category=" + category;
-            }
-            String result = restTemplate.getForObject(url, String.class);
-            List<MovieDto> finalResult = saveTorrentInDatabase(result);
-            return new ResponseEntity<>(finalResult, HttpStatus.OK);
-        } catch (RestClientException e) {
-            System.err.println("Error on getRecentMovies: " + e.getMessage());
-            throw new RestClientException("Error getting the recent movies", e);
-        }
+    public ResponseEntity<List<MovieDto>> getRecentMovies() {
+        return new ResponseEntity<>(fromSites(site -> torrentApi.list("recent", site)), HttpStatus.OK);
     }
 
     public ResponseEntity<List<MovieDto>> getTrendingMovies() {
-        try {
-            String url = "%s/api/v1/trending?site=%s&limit=100".formatted(this.url, site);
-            if (!site.equals("glodls") && !site.equals("piratebay")) {
-                url += "&category=" + category;
-            }
-            String result = restTemplate.getForObject(url, String.class);
-            List<MovieDto> finalResult = saveTorrentInDatabase(result);
-            return new ResponseEntity<>(finalResult, HttpStatus.OK);
-        } catch (Exception e) {
-            System.err.println("Error on getTrendingMovies: " + e.getMessage());
-            throw new RestClientException("Error obtaining the movies", e);
-        }
+        return new ResponseEntity<>(fromSites(site -> torrentApi.list("trending", site)), HttpStatus.OK);
     }
 
-    public List<MovieDto> saveTorrentInDatabase(String result) throws JsonProcessingException {
-        TorrentDataDto dataDto = objectMapper.readValue(result, TorrentDataDto.class);
-        List<TorrentMovieDto> torrents = dataDto != null && dataDto.getData() != null ? dataDto.getData() : Collections.emptyList();
+    /**
+     * Movies from the configured sites, asked in order until there are enough. Sites get blocked or
+     * go down often, so a failing one is skipped; it's only an error when every site fails.
+     */
+    private List<MovieDto> fromSites(Function<String, List<TorrentMovieDto>> request) {
+        RestClientException lastError = null;
+        boolean anyAnswered = false;
+        Set<MovieDto> movies = new LinkedHashSet<>(); // two sites can have the same movie
+        for (String site : torrentApi.getSites()) {
+            try {
+                movies.addAll(saveTorrentInDatabase(request.apply(site)));
+                anyAnswered = true;
+                if (movies.size() >= ENOUGH_MOVIES) {
+                    break;
+                }
+            } catch (RestClientException e) {
+                System.err.println("Torrent site " + site + " failed: " + e.getMessage());
+                lastError = e;
+            }
+        }
+        if (!anyAnswered) {
+            throw new RestClientException("No torrent site is available", lastError);
+        }
+        return new ArrayList<>(movies);
+    }
 
+    public List<MovieDto> saveTorrentInDatabase(List<TorrentMovieDto> torrents) {
         // Simple counters for quick troubleshooting
         int total = torrents.size();
         int skippedNoMagnet = 0;
@@ -308,14 +302,6 @@ public class MovieService {
 
 
     public ResponseEntity<?> searchMovie(String movieName) {
-        try {
-            System.out.println("getting: " + movieName);
-            String result = restTemplate.getForObject("%s/api/v1/search?site=%s&query=%s&limit=20".formatted(url, site, movieName), String.class);
-            List<MovieDto> finalResult = saveTorrentInDatabase(result);
-            return new ResponseEntity<>(finalResult, HttpStatus.OK);
-        } catch (Exception e) {
-            System.err.println("Error on getTrendingMovies: " + e.getMessage());
-            throw new RestClientException("Error obtaining the movie " + movieName, e);
-        }
+        return new ResponseEntity<>(fromSites(site -> torrentApi.search(site, movieName)), HttpStatus.OK);
     }
 }

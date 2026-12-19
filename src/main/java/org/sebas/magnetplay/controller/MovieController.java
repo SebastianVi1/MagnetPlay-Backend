@@ -1,6 +1,5 @@
 package org.sebas.magnetplay.controller;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.validation.Valid;
 import org.sebas.magnetplay.dto.MovieDto;
 import org.sebas.magnetplay.service.MovieService;
@@ -34,12 +33,12 @@ public class MovieController {
 
 
     @GetMapping("/movies/recent")
-    public ResponseEntity<List<MovieDto>> getRecentMovies() throws JsonProcessingException {
+    public ResponseEntity<List<MovieDto>> getRecentMovies() {
         return service.getRecentMovies();
     }
 
     @GetMapping("/movies/trending")
-    public ResponseEntity<List<MovieDto>> getTrendingMovies() throws JsonProcessingException {
+    public ResponseEntity<List<MovieDto>> getTrendingMovies() {
         return service.getTrendingMovies();
     }
 
